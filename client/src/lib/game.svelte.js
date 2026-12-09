@@ -117,6 +117,10 @@ export function startGame() {
   return request("start_game");
 }
 
+export function swapWords() {
+  return request("swap_words");
+}
+
 export function submitLink(text) {
   return request("submit_link", { text });
 }

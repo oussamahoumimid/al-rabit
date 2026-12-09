@@ -220,6 +220,13 @@ def register(sio: socketio.AsyncServer, manager: RoomManager) -> None:
     # --- round actions -------------------------------------------------------------------
 
     @handler
+    async def swap_words(sid, data):
+        room, player = await current(sid)
+        engine.swap_words(room, player)
+        await sync(room)
+        return {"ok": True}
+
+    @handler
     async def submit_link(sid, data):
         room, player = await current(sid)
         engine.submit_link(room, player, data.get("text"))

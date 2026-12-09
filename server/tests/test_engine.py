@@ -258,3 +258,44 @@ def test_blocked_link_rejected(game):
         manager.engine.submit_link(room, teller, "كلاهما شرموطة")
     with err("link_has_url"):
         manager.engine.submit_link(room, teller, "شاهد www.test.com")
+
+
+def test_rounds_follow_progressive_levels(game):
+    manager, room, players = game
+    engine = manager.engine
+    levels = []
+    for n in range(1, room.total_rounds + 1):
+        levels.append(room.round.level)
+        write_all(engine, room, players)
+        engine.phase_timeout(room)
+        engine.next_round(room, players[0])
+    assert levels == ["easy", "easy", "medium", "medium", "hard"]
+
+
+def test_swap_words_once(game):
+    manager, room, players = game
+    engine = manager.engine
+    teller, fakers = roles(room, players)
+    old = room.round.words
+    engine.submit_link(room, fakers[0], "رابط كتبته قبل التبديل")
+    engine.clock.now += 50
+    with err("not_teller"):
+        engine.swap_words(room, fakers[0])
+    engine.swap_words(room, teller)
+    r = room.round
+    assert r.words != old and not set(r.words) & set(old)
+    assert r.level == "easy" and r.swapped and r.notice == "swapped"
+    assert r.submissions == {}  # old links are cleared
+    assert room.phase_deadline == engine.clock.now + config.SPEEDS["normal"]["write"]  # timer restarted
+    with err("already_swapped"):
+        engine.swap_words(room, teller)
+
+
+def test_difficulty_setting(game):
+    manager, room, players = game
+    room.phase = LOBBY
+    with err("bad_request"):
+        manager.update_settings(room, players[0], {"difficulty": "insane"})
+    manager.update_settings(room, players[0], {"difficulty": "hard"})
+    manager.start_game(room, players[0])
+    assert room.round.level == "hard"

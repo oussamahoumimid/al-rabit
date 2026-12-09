@@ -18,9 +18,10 @@ from .normalize import normalize_ar
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
 
-# Prefixes that can stick to an Arabic word: و ف ب ل ك ال (and combinations).
+# Prefixes that can stick to an Arabic word: و ف ب ل ال (and combinations).
 # (Normalized forms: "لل" as in "للكلب" collapses to "ل" after squashing.)
-_PREFIXES = ["و", "ف", "ب", "ل", "ك", "ال", "وال", "فال", "بال", "كال", "وب", "ول", "وك", "فب", "فل", "فك", "وبال", "ولل"]
+# "ك" is left out on purpose: stripping it turned "كسكس" (couscous) into a blocked word.
+_PREFIXES = ["و", "ف", "ب", "ل", "ال", "وال", "فال", "بال", "وب", "ول", "فب", "فل", "وبال", "ولل"]
 _ARABIC_LETTER = re.compile(r"[ء-يٮ-ۓۺ-ۿ]")
 _LETTER_RUNS = re.compile(r"(.)\1+")
 _NON_LETTER = re.compile(r"[^\w]|[\d_]")

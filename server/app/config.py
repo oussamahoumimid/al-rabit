@@ -49,6 +49,9 @@ ROOM_IDLE_SECONDS = 10 * 60
 
 # --- Words -------------------------------------------------------------------
 WORDS_FILE = "data/words/ar.json"  # relative to the repository root
+PAIRS_FILE = "data/words/pairs.json"  # built by tools/build_pairs.py (optional)
+DIFFICULTIES = ("progressive", "easy", "hard")
+DEFAULT_DIFFICULTY = "progressive"
 
 # One distinct color per seat (8 seats max). Bright colors on a dark background.
 PLAYER_COLORS = [

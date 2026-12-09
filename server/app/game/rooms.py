@@ -147,6 +147,10 @@ class RoomManager:
             s.rounds = max(config.ROUNDS_MIN, min(config.ROUNDS_MAX, rounds))
         if "roundPerPlayer" in data:
             s.round_per_player = bool(data["roundPerPlayer"])
+        if "difficulty" in data:
+            if data["difficulty"] not in config.DIFFICULTIES:
+                raise GameError("bad_request")
+            s.difficulty = data["difficulty"]
         if "speed" in data:
             if data["speed"] not in config.SPEEDS:
                 raise GameError("bad_request")

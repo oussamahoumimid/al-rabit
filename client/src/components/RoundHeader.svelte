@@ -14,7 +14,7 @@
 
 <header class="stack">
   <div class="top">
-    <span class="round">{t.round.label(r.number, r.total)}</span>
+    <span class="round">{t.round.label(r.number, r.total)} · <span class="level {r.level}">{t.round.levels[r.level]}</span></span>
     {#if showTeller}
       <span class="teller" style="--c: {teller?.color ?? '#fff'}">
         {isTeller ? t.round.tellerYou : t.round.tellerIs(teller?.name ?? "؟")}
@@ -29,6 +29,8 @@
   </div>
   {#if r.notice === "teller_timeout" && room.phase === "writing"}
     <p class="notice">{t.round.tellerTimeout}</p>
+  {:else if r.notice === "swapped" && room.phase === "writing" && !isTeller}
+    <p class="notice">{t.round.swapped}</p>
   {/if}
 </header>
 
@@ -44,6 +46,9 @@
   .round {
     color: var(--muted);
   }
+  .level.easy { color: var(--teal); }
+  .level.medium { color: var(--yellow); }
+  .level.hard { color: var(--danger); }
   .teller {
     background: var(--c);
     color: #2b1b4a;

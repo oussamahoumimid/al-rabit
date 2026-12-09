@@ -52,12 +52,14 @@ class Settings:
     rounds: int = config.ROUNDS_DEFAULT
     round_per_player: bool = False  # if True, rounds = number of players
     speed: str = config.DEFAULT_SPEED
+    difficulty: str = config.DEFAULT_DIFFICULTY  # progressive | easy | hard
 
     def public(self) -> dict:
         return {
             "rounds": self.rounds,
             "roundPerPlayer": self.round_per_player,
             "speed": self.speed,
+            "difficulty": self.difficulty,
         }
 
 
@@ -77,7 +79,9 @@ class Round:
     teller_id: str  # the "Truth Teller" of this round
     words: tuple[str, str]
     participants: list[str]  # players taking part (late joiners wait)
-    notice: str | None = None  # e.g. "teller_timeout" when a round was restarted
+    notice: str | None = None  # "teller_timeout" (round restarted) or "swapped"
+    level: str = "easy"  # word difficulty: easy | medium | hard
+    swapped: bool = False  # the Truth Teller may swap the words once
     submissions: dict[str, str] = field(default_factory=dict)  # player -> link text
     links: list[LinkEntry] = field(default_factory=list)  # shuffled, built for voting
     votes: dict[str, str] = field(default_factory=dict)  # voter -> link id
@@ -137,6 +141,8 @@ class Room:
             "words": list(r.words),
             "participants": r.participants,
             "notice": r.notice,
+            "level": r.level,
+            "swapped": r.swapped,
             "submittedIds": list(r.submissions),
         }
         if self.phase == VOTING:

@@ -15,7 +15,7 @@ from .. import config
 from ..moderation.filter import ContentFilter, check_link
 from ..moderation.normalize import clean_display, compact
 from .models import FINAL, LOBBY, REVEAL, VOTING, WRITING, GameError, LinkEntry, Player, Room, Round
-from .words import WordBank
+from .words import WordBank, level_for_round
 
 
 class GameEngine:
@@ -71,10 +71,18 @@ class GameEngine:
             self._finish(room)
             return
         room.last_teller_order = teller.join_order
-        words = self.words.pick_pair(room.used_words, self.rng)
+        level = level_for_round(number, room.total_rounds, room.settings.difficulty)
+        words = self.words.pick_pair(level, room.used_words, self.rng)
         room.used_words.update(words)
         participants = [p.id for p in room.ordered_players() if p.connected]
-        room.round = Round(number=number, teller_id=teller.id, words=words, participants=participants, notice=notice)
+        room.round = Round(
+            number=number,
+            teller_id=teller.id,
+            words=words,
+            participants=participants,
+            notice=notice,
+            level=level,
+        )
         self._set_phase(room, WRITING, self._speed(room)["write"])
 
     def _finish(self, room: Room) -> None:
@@ -128,6 +136,24 @@ class GameEngine:
         self._set_phase(room, LOBBY)
 
     # --- writing ---------------------------------------------------------------
+
+    def swap_words(self, room: Room, player: Player) -> None:
+        """Truth Teller only, once per round: new words of the same level, timer restarts."""
+        r = room.round
+        if room.phase != WRITING or r is None:
+            raise GameError("wrong_phase")
+        if player.id != r.teller_id:
+            raise GameError("not_teller")
+        if r.swapped:
+            raise GameError("already_swapped")
+        self._require_running(room)
+        words = self.words.pick_pair(r.level, room.used_words, self.rng)
+        room.used_words.update(words)
+        r.words = words
+        r.swapped = True
+        r.notice = "swapped"
+        r.submissions.clear()  # links written for the old words no longer fit
+        self._set_phase(room, WRITING, self._speed(room)["write"])
 
     def submit_link(self, room: Room, player: Player, raw_text: object) -> None:
         r = room.round

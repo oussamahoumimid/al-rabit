@@ -4,7 +4,7 @@
   import RoundHeader from "../components/RoundHeader.svelte";
   import WaitingFor from "../components/WaitingFor.svelte";
   import { t } from "../i18n/ar.js";
-  import { game, submitLink } from "../lib/game.svelte.js";
+  import { game, submitLink, swapWords } from "../lib/game.svelte.js";
 
   const room = $derived(game.room);
   const r = $derived(room.round);
@@ -39,6 +39,9 @@
   {:else if showForm}
     <div class="card stack" class:truth={isTeller}>
       <p class="hint">{isTeller ? t.writing.tellerHint : t.writing.fakerHint}</p>
+      {#if isTeller && r.number === 1}
+        <p class="tip">{t.writing.firstRoundTip}</p>
+      {/if}
       <textarea
         rows="3"
         maxlength={room.linkMaxLen}
@@ -49,6 +52,9 @@
       <BigButton color={isTeller ? "yellow" : "pink"} disabled={!valid || game.busy || room.paused} onclick={send}>
         {t.writing.send}
       </BigButton>
+      {#if isTeller && !r.swapped}
+        <BigButton color="ghost" disabled={game.busy || room.paused} onclick={swapWords}>{t.writing.swap}</BigButton>
+      {/if}
     </div>
   {:else}
     <div class="card stack sent">
@@ -68,6 +74,14 @@
   .hint {
     margin: 0;
     font-weight: 700;
+  }
+  .tip {
+    margin: 0;
+    font-size: 0.95rem;
+    color: var(--muted);
+    background: var(--bg-deep);
+    border-radius: 12px;
+    padding: 8px 12px;
   }
   .truth {
     border: 3px solid var(--yellow);

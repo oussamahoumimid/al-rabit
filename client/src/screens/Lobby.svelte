@@ -69,7 +69,18 @@
     />
   </label>
 
-  <div class="row">
+  <div class="row stacked">
+    <span>{t.lobby.difficulty}</span>
+    <div class="segmented">
+      {#each ["progressive", "easy", "hard"] as d}
+        <button class:active={s.difficulty === d} disabled={!isHost} onclick={() => updateSettings({ difficulty: d })}>
+          {t.lobby.difficulties[d]}
+        </button>
+      {/each}
+    </div>
+  </div>
+
+  <div class="row stacked">
     <span>{t.lobby.speed}</span>
     <div class="segmented">
       {#each ["fast", "normal", "relaxed"] as sp}
@@ -171,6 +182,14 @@
     border-radius: 14px;
     font-size: 1.5rem;
   }
+  .row.stacked {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .stacked .segmented button {
+    flex: 1;
+  }
   .segmented {
     display: flex;
     background: var(--bg-deep);
@@ -179,7 +198,8 @@
   }
   .segmented button {
     background: transparent;
-    padding: 8px 12px;
+    white-space: nowrap;
+    padding: 8px 10px;
     border-radius: 10px;
     min-height: 44px;
   }
