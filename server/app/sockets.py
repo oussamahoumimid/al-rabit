@@ -234,6 +234,13 @@ def register(sio: socketio.AsyncServer, manager: RoomManager) -> None:
         return {"ok": True}
 
     @handler
+    async def choose_link(sid, data):
+        room, player = await current(sid)
+        engine.choose_link(room, player, data.get("optionId"))
+        await sync(room)
+        return {"ok": True}
+
+    @handler
     async def cast_vote(sid, data):
         room, player = await current(sid)
         engine.cast_vote(room, player, data.get("linkId"))

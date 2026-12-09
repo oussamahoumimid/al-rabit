@@ -9,6 +9,8 @@
   import { play, vibrate } from "./lib/sounds.svelte.js";
   import Lobby from "./screens/Lobby.svelte";
   import Reveal from "./screens/Reveal.svelte";
+  import Solo from "./screens/Solo.svelte";
+  import { solo } from "./lib/solo.svelte.js";
   import Voting from "./screens/Voting.svelte";
   import Writing from "./screens/Writing.svelte";
 
@@ -52,7 +54,9 @@
   <button class="error toast" onclick={clearError}>{errorText(game.error)}</button>
 {/if}
 
-{#if !inRoom}
+{#if !inRoom && solo.active}
+  <Solo />
+{:else if !inRoom}
   <Home />
 {:else if phase === "lobby"}
   <Lobby />

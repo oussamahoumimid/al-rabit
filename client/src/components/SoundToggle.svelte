@@ -10,7 +10,7 @@
 
 <style>
   .toggle {
-    position: fixed;
+    position: absolute;
     top: max(10px, env(safe-area-inset-top));
     left: 10px;
     z-index: 50;

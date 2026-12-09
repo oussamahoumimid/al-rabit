@@ -42,6 +42,8 @@
     gap: 8px;
     font-weight: 800;
     flex-wrap: wrap;
+    padding-inline-end: 52px; /* room for the sound button */
+    min-height: 44px;
   }
   .round {
     color: var(--muted);

@@ -50,6 +50,13 @@ ROOM_IDLE_SECONDS = 10 * 60
 # --- Words -------------------------------------------------------------------
 WORDS_FILE = "data/words/ar.json"  # relative to the repository root
 PAIRS_FILE = "data/words/pairs.json"  # built by tools/build_pairs.py (optional)
+LINKS_DIR = "data/links"  # ready-made links: easy.txt, medium.txt, hard.txt
+
+# Choosing instead of typing (ready-made links)
+TELLER_OPTIONS = 4  # good links shown to the Truth Teller
+OTHER_OPTIONS = 3  # fake links per other player (each player gets different ones)
+SOLO_ROUNDS = 10
+SOLO_OPTIONS = 6
 DIFFICULTIES = ("progressive", "easy", "hard")
 DEFAULT_DIFFICULTY = "progressive"
 

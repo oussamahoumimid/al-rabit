@@ -14,7 +14,8 @@ import time
 from .. import config
 from ..moderation.filter import ContentFilter, check_link
 from ..moderation.normalize import clean_display, compact
-from .models import FINAL, LOBBY, REVEAL, VOTING, WRITING, GameError, LinkEntry, Player, Room, Round
+from .links import LinkBank, LinkPair
+from .models import FINAL, LOBBY, REVEAL, VOTING, WRITING, GameError, LinkEntry, Option, Player, Room, Round
 from .words import WordBank, level_for_round
 
 
@@ -25,8 +26,10 @@ class GameEngine:
         rng: random.Random | None = None,
         clock=time.time,
         content_filter: ContentFilter | None = None,
+        links: LinkBank | None = None,
     ):
         self.words = words
+        self.links = links or LinkBank([])
         self.filter = content_filter or ContentFilter([])
         self.rng = rng or random.SystemRandom()
         self.clock = clock
@@ -52,6 +55,41 @@ class GameEngine:
         after = [p for p in ordered if p.join_order > room.last_teller_order]
         return (after or ordered)[0]
 
+    def _pick_words(self, room: Room, level: str) -> tuple[tuple[str, str], LinkPair | None]:
+        """A ready-made pair (with links to choose from) if any, else two random words."""
+        pair = self.links.pick(level, room.used_words, self.rng)
+        if pair is not None:
+            room.used_words.update((pair.key, pair.a, pair.b))
+            return (pair.a, pair.b), pair
+        words = self.words.pick_pair(level, room.used_words, self.rng)
+        room.used_words.update(words)
+        return words, None
+
+    def _deal(self, r: Round, pair: LinkPair | None) -> None:
+        """Give the Truth Teller good links, and every other player different fake links."""
+        r.options = {}
+        r.chosen = {}
+        if pair is None:
+            return
+        new = lambda o: Option(id=secrets.token_hex(4), text=o.text, score=o.score)  # noqa: E731
+        good = list(pair.good)
+        fake = list(pair.fake)
+        self.rng.shuffle(good)
+        self.rng.shuffle(fake)
+        r.options[r.teller_id] = [new(o) for o in good[: config.TELLER_OPTIONS]]
+        # Unused good links can serve as fakes too: they are just as believable.
+        pool = fake + good[config.TELLER_OPTIONS :]
+        others = r.voters()
+        for pid in others:
+            r.options[pid] = []
+        # Deal one at a time, round-robin, so everyone gets a fair share.
+        while pool and others:
+            for pid in others:
+                if pool and len(r.options[pid]) < config.OTHER_OPTIONS:
+                    r.options[pid].append(new(pool.pop()))
+            if all(len(r.options[pid]) >= config.OTHER_OPTIONS for pid in others):
+                break
+
     # --- game lifecycle -------------------------------------------------------
 
     def start_game(self, room: Room) -> None:
@@ -72,8 +110,7 @@ class GameEngine:
             return
         room.last_teller_order = teller.join_order
         level = level_for_round(number, room.total_rounds, room.settings.difficulty)
-        words = self.words.pick_pair(level, room.used_words, self.rng)
-        room.used_words.update(words)
+        words, pair = self._pick_words(room, level)
         participants = [p.id for p in room.ordered_players() if p.connected]
         room.round = Round(
             number=number,
@@ -83,6 +120,7 @@ class GameEngine:
             notice=notice,
             level=level,
         )
+        self._deal(room.round, pair)
         self._set_phase(room, WRITING, self._speed(room)["write"])
 
     def _finish(self, room: Room) -> None:
@@ -147,12 +185,12 @@ class GameEngine:
         if r.swapped:
             raise GameError("already_swapped")
         self._require_running(room)
-        words = self.words.pick_pair(r.level, room.used_words, self.rng)
-        room.used_words.update(words)
+        words, pair = self._pick_words(room, r.level)
         r.words = words
         r.swapped = True
         r.notice = "swapped"
-        r.submissions.clear()  # links written for the old words no longer fit
+        r.submissions.clear()  # links for the old words no longer fit
+        self._deal(r, pair)
         self._set_phase(room, WRITING, self._speed(room)["write"])
 
     def submit_link(self, room: Room, player: Player, raw_text: object) -> None:
@@ -162,6 +200,8 @@ class GameEngine:
         if player.id not in r.participants:
             raise GameError("not_in_round")
         self._require_running(room)
+        if player.id in r.chosen:
+            raise GameError("already_chosen")
         text = clean_display(raw_text if isinstance(raw_text, str) else "")
         if len(text) < config.LINK_MIN_LEN:
             raise GameError("link_too_short")
@@ -172,6 +212,23 @@ class GameEngine:
         if any(compact(t) == key for pid, t in r.submissions.items() if pid != player.id):
             raise GameError("link_duplicate")
         r.submissions[player.id] = text  # resubmitting replaces the previous text
+        self.check_progress(room)
+
+    def choose_link(self, room: Room, player: Player, option_id: object) -> None:
+        """Pick one of my ready-made links. Final: the scores are shown right after."""
+        r = room.round
+        if room.phase != WRITING or r is None:
+            raise GameError("wrong_phase")
+        if player.id not in r.participants:
+            raise GameError("not_in_round")
+        self._require_running(room)
+        if player.id in r.submissions:
+            raise GameError("already_chosen")
+        option = next((o for o in r.options.get(player.id, []) if o.id == option_id), None)
+        if option is None:
+            raise GameError("bad_request")
+        r.submissions[player.id] = option.text
+        r.chosen[player.id] = option.score
         self.check_progress(room)
 
     def _end_writing(self, room: Room) -> None:
@@ -196,6 +253,7 @@ class GameEngine:
                     author_color=p.color if p else "#999999",
                     text=text,
                     is_true=pid == r.teller_id,
+                    score=r.chosen.get(pid),
                 )
             )
         self.rng.shuffle(links)

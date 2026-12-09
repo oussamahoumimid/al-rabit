@@ -128,6 +128,12 @@ export async function submitLink(text) {
   return res;
 }
 
+export async function chooseLink(optionId) {
+  const res = await request("choose_link", { optionId });
+  if (res.ok) feedback();
+  return res;
+}
+
 export async function castVote(linkId) {
   const res = await request("cast_vote", { linkId });
   if (res.ok) feedback();

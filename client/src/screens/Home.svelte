@@ -3,6 +3,7 @@
   import BigButton from "../components/BigButton.svelte";
   import { t } from "../i18n/ar.js";
   import { game, createRoom, joinRoom, savedName } from "../lib/game.svelte.js";
+  import { startSolo } from "../lib/solo.svelte.js";
 
   // An invite link looks like https://.../?room=4827
   const invitedCode = new URLSearchParams(location.search).get("room") ?? "";
@@ -59,6 +60,9 @@
       {t.home.joinRoom}
     </BigButton>
   </div>
+  {#if !invitedCode}
+    <BigButton color="teal" onclick={startSolo}>{t.solo.start}</BigButton>
+  {/if}
 </main>
 
 <style>

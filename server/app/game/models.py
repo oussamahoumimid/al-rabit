@@ -71,6 +71,16 @@ class LinkEntry:
     author_color: str
     text: str
     is_true: bool
+    score: int | None = None  # closeness of a ready-made link; None if typed
+
+
+@dataclass
+class Option:
+    """A ready-made link offered to one player in this round."""
+
+    id: str
+    text: str
+    score: int
 
 
 @dataclass
@@ -83,6 +93,8 @@ class Round:
     level: str = "easy"  # word difficulty: easy | medium | hard
     swapped: bool = False  # the Truth Teller may swap the words once
     submissions: dict[str, str] = field(default_factory=dict)  # player -> link text
+    options: dict[str, list[Option]] = field(default_factory=dict)  # player -> their own choices
+    chosen: dict[str, int] = field(default_factory=dict)  # player -> score of the chosen option
     links: list[LinkEntry] = field(default_factory=list)  # shuffled, built for voting
     votes: dict[str, str] = field(default_factory=dict)  # voter -> link id
     points: dict[str, int] = field(default_factory=dict)  # player -> points this round
@@ -158,6 +170,7 @@ class Room:
                     "authorName": l.author_name,
                     "authorColor": l.author_color,
                     "isTrue": l.is_true,
+                    "score": l.score,
                     "voterIds": [v for v, lid in r.votes.items() if lid == l.id],
                 }
                 for l in r.links
@@ -166,8 +179,15 @@ class Room:
         # The viewer's own secrets.
         if me:
             mine = r.link_of(me)
+            # Scores of my options stay hidden until I have chosen.
+            done = me in r.submissions
             view["me"] = {
                 "submission": r.submissions.get(me),
+                "chose": me in r.chosen,
+                "options": [
+                    {"id": o.id, "text": o.text, **({"score": o.score} if done else {})}
+                    for o in r.options.get(me, [])
+                ],
                 "linkId": mine.id if mine else None,
                 "vote": r.votes.get(me),
             }

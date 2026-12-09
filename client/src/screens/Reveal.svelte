@@ -2,6 +2,7 @@
 <script>
   import BigButton from "../components/BigButton.svelte";
   import CountUp from "../components/CountUp.svelte";
+  import ScoreBar from "../components/ScoreBar.svelte";
   import { play, vibrate } from "../lib/sounds.svelte.js";
   import RoundHeader from "../components/RoundHeader.svelte";
   import { t } from "../i18n/ar.js";
@@ -58,6 +59,9 @@
             {link.isTrue ? t.reveal.found(link.voterIds.length) : t.reveal.fooled(link.voterIds.length)}
           </span>
         </div>
+        {#if link.score != null}
+          <div class="closeness"><ScoreBar score={link.score} delay={reduced ? 0 : delayOf(i) + 0.3} /></div>
+        {/if}
         {#if link.voterIds.length}
           <div class="voters">
             {#each link.voterIds as vid, j (vid)}
@@ -172,6 +176,9 @@
   }
   .count {
     color: var(--muted);
+  }
+  .closeness {
+    margin-top: 8px;
   }
   .voters {
     display: flex;

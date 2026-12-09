@@ -11,6 +11,7 @@ from .. import config
 from ..moderation.filter import ContentFilter
 from ..moderation.normalize import clean_display, normalize_ar
 from .engine import GameEngine
+from .links import LinkBank
 from .models import LOBBY, GameError, Player, Room
 from .words import WordBank
 
@@ -35,11 +36,17 @@ class RoomManager:
         rng: random.Random | None = None,
         words: WordBank | None = None,
         content_filter: ContentFilter | None = None,
+        links: LinkBank | None = None,
     ):
         self.rooms: dict[str, Room] = {}
         self._rng = rng or random.SystemRandom()
         self.filter = content_filter or ContentFilter.from_file()
-        self.engine = GameEngine(words or WordBank.from_file(), rng=self._rng, content_filter=self.filter)
+        self.engine = GameEngine(
+            words or WordBank.from_file(),
+            rng=self._rng,
+            content_filter=self.filter,
+            links=links if links is not None else LinkBank.from_dir(),
+        )
 
     # --- helpers ---------------------------------------------------------------
 
