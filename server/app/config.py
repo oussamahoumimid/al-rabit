@@ -32,6 +32,20 @@ DEFAULT_SPEED = "normal"
 # --- Links -------------------------------------------------------------------
 LINK_MIN_LEN = 5
 LINK_MAX_LEN = 120
+# At least this share of the letters in a link must be Arabic.
+LINK_MIN_ARABIC_RATIO = 0.6
+# Anything longer than this is cut before processing (protects the server).
+RAW_INPUT_MAX_CHARS = 500
+
+# --- Moderation --------------------------------------------------------------
+BLOCKLIST_FILE = "data/moderation/blocklist_ar.txt"  # relative to the repository root
+
+# --- Abuse protection --------------------------------------------------------
+# Each connection may send at most RATE_LIMIT_EVENTS events per RATE_LIMIT_WINDOW seconds.
+RATE_LIMIT_EVENTS = 20
+RATE_LIMIT_WINDOW = 10
+# Rooms where nobody has been connected for this long are deleted.
+ROOM_IDLE_SECONDS = 10 * 60
 
 # --- Words -------------------------------------------------------------------
 WORDS_FILE = "data/words/ar.json"  # relative to the repository root

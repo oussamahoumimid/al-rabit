@@ -212,3 +212,49 @@ def test_round_per_player(game):
     manager.update_settings(room, players[0], {"roundPerPlayer": True})
     manager.start_game(room, players[0])
     assert room.total_rounds == len(players)
+
+
+def test_pause_freezes_timer_and_resumes(game):
+    manager, room, players = game
+    engine = manager.engine
+    clock = engine.clock
+    teller, fakers = roles(room, players)
+    clock.now += 20  # 70 of 90 seconds left
+    fakers[0].connected = fakers[1].connected = False
+    engine.update_pause(room)
+    assert room.paused and room.phase_deadline is None
+    with err("game_paused"):
+        engine.submit_link(room, teller, "رابط أثناء التوقف المؤقت")
+    clock.now += 500  # a long pause does not eat the timer
+    fakers[0].connected = True
+    engine.update_pause(room)
+    assert not room.paused
+    assert room.phase_deadline == pytest.approx(clock.now + 70)
+
+
+def test_resume_gives_at_least_ten_seconds(game):
+    manager, room, players = game
+    engine = manager.engine
+    engine.clock.now += 88  # 2 seconds left
+    players[1].connected = players[2].connected = False
+    engine.update_pause(room)
+    players[1].connected = True
+    engine.update_pause(room)
+    assert room.phase_deadline == pytest.approx(engine.clock.now + 10)
+
+
+def test_host_can_end_game_early(game):
+    manager, room, players = game
+    with err("not_host"):
+        manager.engine.end_game(room, players[1])
+    manager.engine.end_game(room, players[0])
+    assert room.phase == FINAL
+
+
+def test_blocked_link_rejected(game):
+    manager, room, players = game
+    teller, _ = roles(room, players)
+    with err("link_blocked"):
+        manager.engine.submit_link(room, teller, "كلاهما شرموطة")
+    with err("link_has_url"):
+        manager.engine.submit_link(room, teller, "شاهد www.test.com")

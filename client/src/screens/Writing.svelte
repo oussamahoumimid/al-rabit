@@ -46,7 +46,7 @@
         bind:value={text}
       ></textarea>
       <div class="counter" class:bad={length > 0 && !valid}>{length}/{room.linkMaxLen}</div>
-      <BigButton color={isTeller ? "yellow" : "pink"} disabled={!valid || game.busy} onclick={send}>
+      <BigButton color={isTeller ? "yellow" : "pink"} disabled={!valid || game.busy || room.paused} onclick={send}>
         {t.writing.send}
       </BigButton>
     </div>

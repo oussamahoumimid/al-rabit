@@ -110,6 +110,9 @@ class Room:
     phase_deadline: float | None = None  # time.time() when the timed phase ends
     phase_seconds: int = 0  # full length of the timed phase
     phase_token: int = 0  # changes every phase, so stale timers can be ignored
+    paused: bool = False  # too few players online: timer frozen
+    paused_remaining: float | None = None  # seconds that were left when paused
+    empty_since: float | None = None  # when the last player went offline
 
     def ordered_players(self) -> list[Player]:
         return sorted(self.players.values(), key=lambda p: p.join_order)
@@ -180,5 +183,6 @@ class Room:
             "linkMaxLen": config.LINK_MAX_LEN,
             "phaseEndsIn": ends_in,  # milliseconds left in the timed phase
             "phaseDuration": self.phase_seconds * 1000,
+            "paused": self.paused,
             "round": self._round_view(player_id),
         }

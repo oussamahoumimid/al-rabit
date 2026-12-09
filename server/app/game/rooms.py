@@ -8,13 +8,14 @@ import random
 import secrets
 
 from .. import config
+from ..moderation.filter import ContentFilter
 from ..moderation.normalize import clean_display, normalize_ar
 from .engine import GameEngine
 from .models import LOBBY, GameError, Player, Room
 from .words import WordBank
 
 
-def validate_name(raw: object) -> str:
+def validate_name(raw: object, content_filter: ContentFilter | None = None) -> str:
     """Return a cleaned nickname or raise GameError."""
     name = clean_display(raw if isinstance(raw, str) else "")
     if len(name) < config.NAME_MIN_LEN:
@@ -23,14 +24,22 @@ def validate_name(raw: object) -> str:
         raise GameError("name_too_long")
     if not any(ch.isalpha() for ch in name):
         raise GameError("name_invalid")
+    if content_filter and content_filter.is_blocked(name):
+        raise GameError("name_blocked")
     return name
 
 
 class RoomManager:
-    def __init__(self, rng: random.Random | None = None, words: WordBank | None = None):
+    def __init__(
+        self,
+        rng: random.Random | None = None,
+        words: WordBank | None = None,
+        content_filter: ContentFilter | None = None,
+    ):
         self.rooms: dict[str, Room] = {}
         self._rng = rng or random.SystemRandom()
-        self.engine = GameEngine(words or WordBank.from_file(), rng=self._rng)
+        self.filter = content_filter or ContentFilter.from_file()
+        self.engine = GameEngine(words or WordBank.from_file(), rng=self._rng, content_filter=self.filter)
 
     # --- helpers ---------------------------------------------------------------
 
@@ -71,7 +80,7 @@ class RoomManager:
     # --- actions ---------------------------------------------------------------
 
     def create_room(self, raw_name: object) -> tuple[Room, Player]:
-        name = validate_name(raw_name)
+        name = validate_name(raw_name, self.filter)
         room = Room(code=self._new_code())
         self.rooms[room.code] = room
         player = self._add_player(room, name)
@@ -79,7 +88,7 @@ class RoomManager:
 
     def join_room(self, code: object, raw_name: object) -> tuple[Room, Player]:
         room = self.get(code)
-        name = validate_name(raw_name)
+        name = validate_name(raw_name, self.filter)
         # Joining mid-game is allowed: the newcomer watches until the next round.
         if len(room.players) >= config.MAX_PLAYERS:
             raise GameError("room_full")

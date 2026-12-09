@@ -4,6 +4,7 @@
   import { game, clearError } from "./lib/game.svelte.js";
   import Final from "./screens/Final.svelte";
   import Home from "./screens/Home.svelte";
+  import PausedBanner from "./components/PausedBanner.svelte";
   import Lobby from "./screens/Lobby.svelte";
   import Reveal from "./screens/Reveal.svelte";
   import Voting from "./screens/Voting.svelte";
@@ -31,6 +32,9 @@
 {:else if phase === "final"}
   <Final />
 {:else}
+  {#if game.room.paused}
+    <PausedBanner />
+  {/if}
   {#key roundKey}
     {#if phase === "writing"}
       <Writing />

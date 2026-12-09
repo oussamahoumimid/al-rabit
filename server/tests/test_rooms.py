@@ -112,3 +112,10 @@ def test_rounds_delta_applies_each_tap(manager):
     assert room.settings.rounds == config.ROUNDS_DEFAULT - 2
     with pytest.raises(GameError):
         manager.update_settings(room, host, {"roundsDelta": 5})
+
+
+def test_blocked_names(manager):
+    with err("name_blocked"):
+        manager.create_room("قحبة")
+    room, _ = manager.create_room("خولة")  # innocent name that contains a blocked word
+    assert room

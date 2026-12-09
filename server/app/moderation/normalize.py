@@ -32,7 +32,9 @@ _LETTER_MAP = str.maketrans(
 
 def clean_display(text: str) -> str:
     """Strip invisible characters and collapse whitespace, keep the rest."""
-    text = unicodedata.normalize("NFC", text or "")
+    from .. import config  # local import: config is tiny, avoids import cycles
+
+    text = unicodedata.normalize("NFC", (text or "")[: config.RAW_INPUT_MAX_CHARS])
     text = _INVISIBLE.sub("", text)
     text = "".join(ch for ch in text if unicodedata.category(ch)[0] != "C" or ch == " ")
     return _SPACES.sub(" ", text).strip()

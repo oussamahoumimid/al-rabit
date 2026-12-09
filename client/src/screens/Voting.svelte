@@ -42,7 +42,7 @@
     {#if myVote}
       <p class="voted">{t.voting.voted}</p>
     {:else}
-      <BigButton color="teal" disabled={!selected || game.busy} onclick={() => castVote(selected)}>
+      <BigButton color="teal" disabled={!selected || game.busy || game.room.paused} onclick={() => castVote(selected)}>
         {selected ? t.voting.confirm : t.voting.pick}
       </BigButton>
     {/if}

@@ -41,15 +41,22 @@ export const savedName = () => localStorage.getItem(NAME_KEY) ?? "";
 
 // --- low-level request helper ----------------------------------------------------
 
+let errorTimer;
+function showError(code) {
+  game.error = code;
+  clearTimeout(errorTimer);
+  errorTimer = setTimeout(() => (game.error = null), 5000);
+}
+
 async function request(event, payload = {}) {
   game.busy = true;
   game.error = null;
   try {
     const res = await socket.timeout(ACK_TIMEOUT_MS).emitWithAck(event, payload);
-    if (!res?.ok) game.error = res?.error ?? "unknown";
+    if (!res?.ok) showError(res?.error ?? "unknown");
     return res ?? { ok: false };
   } catch {
-    game.error = "timeout";
+    showError("timeout");
     return { ok: false };
   } finally {
     game.busy = false;
@@ -120,6 +127,10 @@ export function castVote(linkId) {
 
 export function nextRound() {
   return request("next_round");
+}
+
+export function endGame() {
+  return request("end_game");
 }
 
 export function playAgain() {

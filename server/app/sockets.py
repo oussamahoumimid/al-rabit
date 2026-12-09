@@ -22,12 +22,17 @@ def register(sio: socketio.AsyncServer, manager: RoomManager) -> None:
     grace_tasks: dict[str, asyncio.Task] = {}
     # room code -> task that fires when the current phase's time is up
     phase_tasks: dict[str, asyncio.Task] = {}
+    # sid -> timestamps of recent events (simple flood protection)
+    recent_events: dict[str, list[float]] = {}
+    sweeper_started = False
 
     # --- broadcasting & timers -------------------------------------------------
 
     async def sync(room: Room | None) -> None:
         if room is None or room.code not in manager.rooms:
             return
+        engine.update_pause(room)
+        room.empty_since = None if room.connected_count() else (room.empty_since or time.time())
         for p in room.players.values():
             if p.sid:
                 await sio.emit("room_state", room.view_for(p.id), to=p.sid)
@@ -54,6 +59,27 @@ def register(sio: socketio.AsyncServer, manager: RoomManager) -> None:
         task = grace_tasks.pop(player_id, None)
         if task:
             task.cancel()
+
+    async def sweep_idle_rooms() -> None:
+        """Every minute, delete rooms where nobody has been online for a while."""
+        while True:
+            await asyncio.sleep(60)
+            now = time.time()
+            for code, room in list(manager.rooms.items()):
+                if room.empty_since and now - room.empty_since > config.ROOM_IDLE_SECONDS:
+                    manager.rooms.pop(code, None)
+                    task = phase_tasks.pop(code, None)
+                    if task:
+                        task.cancel()
+                    for pid in room.players:
+                        cancel_grace(pid)
+
+    def too_many_events(sid: str) -> bool:
+        now = time.time()
+        stamps = [t for t in recent_events.get(sid, []) if now - t < config.RATE_LIMIT_WINDOW]
+        stamps.append(now)
+        recent_events[sid] = stamps
+        return len(stamps) > config.RATE_LIMIT_EVENTS
 
     async def remove(room: Room, player_id: str) -> None:
         cancel_grace(player_id)
@@ -92,6 +118,8 @@ def register(sio: socketio.AsyncServer, manager: RoomManager) -> None:
         """Decorator: register an event and turn GameError into an error ack."""
 
         async def wrapped(sid, data=None):
+            if too_many_events(sid):
+                return {"ok": False, "error": "slow_down"}
             try:
                 return await fn(sid, data if isinstance(data, dict) else {})
             except GameError as e:
@@ -104,10 +132,15 @@ def register(sio: socketio.AsyncServer, manager: RoomManager) -> None:
 
     @sio.event
     async def connect(sid, environ, auth=None):
+        nonlocal sweeper_started
+        if not sweeper_started:
+            sweeper_started = True
+            asyncio.create_task(sweep_idle_rooms())
         await sio.save_session(sid, {})
 
     @sio.event
     async def disconnect(sid, reason=None):
+        recent_events.pop(sid, None)
         try:
             room, player = await current(sid)
         except GameError:
@@ -204,6 +237,13 @@ def register(sio: socketio.AsyncServer, manager: RoomManager) -> None:
     async def next_round(sid, data):
         room, player = await current(sid)
         engine.next_round(room, player)
+        await sync(room)
+        return {"ok": True}
+
+    @handler
+    async def end_game(sid, data):
+        room, player = await current(sid)
+        engine.end_game(room, player)
         await sync(room)
         return {"ok": True}
 

@@ -12,20 +12,30 @@ import secrets
 import time
 
 from .. import config
+from ..moderation.filter import ContentFilter, check_link
 from ..moderation.normalize import clean_display, compact
 from .models import FINAL, LOBBY, REVEAL, VOTING, WRITING, GameError, LinkEntry, Player, Room, Round
 from .words import WordBank
 
 
 class GameEngine:
-    def __init__(self, words: WordBank, rng: random.Random | None = None, clock=time.time):
+    def __init__(
+        self,
+        words: WordBank,
+        rng: random.Random | None = None,
+        clock=time.time,
+        content_filter: ContentFilter | None = None,
+    ):
         self.words = words
+        self.filter = content_filter or ContentFilter([])
         self.rng = rng or random.SystemRandom()
         self.clock = clock
 
     # --- helpers -------------------------------------------------------------
 
     def _set_phase(self, room: Room, phase: str, seconds: int | None = None) -> None:
+        room.paused = False
+        room.paused_remaining = None
         room.phase = phase
         room.phase_token += 1
         room.phase_deadline = self.clock() + seconds if seconds else None
@@ -70,6 +80,42 @@ class GameEngine:
     def _finish(self, room: Room) -> None:
         self._set_phase(room, FINAL)
 
+    def end_game(self, room: Room, player: Player) -> None:
+        """Host only: stop early (e.g. while waiting for players) and show results."""
+        if room.host_id != player.id:
+            raise GameError("not_host")
+        if room.phase not in (WRITING, VOTING, REVEAL):
+            raise GameError("wrong_phase")
+        self._finish(room)
+
+    # --- pause when too few players are online ----------------------------------
+
+    def update_pause(self, room: Room) -> None:
+        """Pause the timed game while fewer than MIN_PLAYERS are connected.
+
+        The remaining time is frozen and given back when players return.
+        """
+        in_game = room.phase in (WRITING, VOTING, REVEAL)
+        should_pause = in_game and room.connected_count() < config.MIN_PLAYERS
+        if should_pause and not room.paused:
+            room.paused = True
+            if room.phase_deadline is not None:
+                room.paused_remaining = max(1.0, room.phase_deadline - self.clock())
+                room.phase_deadline = None
+                room.phase_token += 1
+        elif not should_pause and room.paused:
+            room.paused = False
+            if room.paused_remaining is not None:
+                # Give at least 10 seconds back so players can get their bearings.
+                room.phase_deadline = self.clock() + max(10.0, room.paused_remaining)
+                room.paused_remaining = None
+                room.phase_token += 1
+            self.check_progress(room)
+
+    def _require_running(self, room: Room) -> None:
+        if room.paused:
+            raise GameError("game_paused")
+
     def play_again(self, room: Room, player: Player) -> None:
         """Host only, from the final screen: back to the lobby with fresh scores."""
         if room.host_id != player.id:
@@ -89,11 +135,13 @@ class GameEngine:
             raise GameError("wrong_phase")
         if player.id not in r.participants:
             raise GameError("not_in_round")
+        self._require_running(room)
         text = clean_display(raw_text if isinstance(raw_text, str) else "")
         if len(text) < config.LINK_MIN_LEN:
             raise GameError("link_too_short")
         if len(text) > config.LINK_MAX_LEN:
             raise GameError("link_too_long")
+        check_link(text, self.filter)
         key = compact(text)
         if any(compact(t) == key for pid, t in r.submissions.items() if pid != player.id):
             raise GameError("link_duplicate")
@@ -141,6 +189,7 @@ class GameEngine:
             raise GameError("wrong_phase")
         if player.id not in r.voters():
             raise GameError("cannot_vote")
+        self._require_running(room)
         if player.id in r.votes:
             raise GameError("already_voted")
         link = next((l for l in r.links if l.id == link_id), None)
@@ -180,6 +229,7 @@ class GameEngine:
             raise GameError("not_host")
         if room.phase != REVEAL:
             raise GameError("wrong_phase")
+        self._require_running(room)
         if room.round.number >= room.total_rounds:
             self._finish(room)
         else:
@@ -190,7 +240,7 @@ class GameEngine:
     def check_progress(self, room: Room) -> None:
         """Move on early when every connected player has done their part."""
         r = room.round
-        if r is None:
+        if r is None or room.paused:
             return
         if room.phase == WRITING:
             # Always wait for the Truth Teller (a quick page refresh must not

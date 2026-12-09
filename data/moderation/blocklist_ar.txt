@@ -1,0 +1,71 @@
+# Blocked words for names and links (family-friendly game).
+#
+# HOW TO EDIT
+# - One term per line. Lines starting with # are comments.
+# - Write words normally; the filter ignores diacritics, hamza forms
+#   (أ إ آ -> ا), ة/ه, ى/ي, repeated letters and spacing tricks.
+# - Plain term     -> blocks the WHOLE WORD only, also with prefixes
+#                     like و ف ب ل ك ال  (so "كس" never blocks "كسرة").
+# - Term ending *  -> blocks it ANYWHERE, even inside other words or
+#                     with letters split apart ("ق ح ب ه").
+#                     Use * only for long, unambiguous words.
+# - Several words  -> blocked as a phrase (e.g. "ابن الكلب").
+#
+# Deliberately NOT listed: normal words that can also be insults
+# (animals like كلب / حمار, or غبي ...), to avoid blocking innocent links.
+
+# --- vulgar / sexual -----------------------------------------------------------
+شرموط*
+شرموطة*
+شراميط*
+قحبة*
+قحاب*
+منيوك*
+منيوكة*
+متناك*
+متناكة*
+معرص*
+عرص
+عرصة
+خول
+زب
+زبي
+زبر
+كس
+كسم
+كسمك*
+كسامك*
+طيز
+طيزك
+نيك
+ينيك
+نيكة
+انيك
+نيكمك*
+قلاوي
+لوطي
+عاهرة*
+عاهر
+داعر
+داعرة
+دعارة*
+مومس
+سكس*
+
+# --- strong insults / curses ------------------------------------------------------------
+ابن الكلب
+ابن الحرام
+ولد الحرام
+بنت الكلب
+يلعن
+يلعنك
+الله يلعن
+لعنة الله
+تفو
+خرا
+خراء
+ابن العاهرة
+ابن الشرموطة
+حيوان ابن حيوان
+
+# --- add more below (dialect words you know) --------------------------------------------------

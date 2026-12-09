@@ -79,7 +79,7 @@
   </section>
 
   {#if isHost}
-    <BigButton color="yellow" disabled={game.busy} onclick={nextRound}>
+    <BigButton color="yellow" disabled={game.busy || room.paused} onclick={nextRound}>
       {isLast ? t.reveal.final : t.reveal.next}
     </BigButton>
   {:else}
