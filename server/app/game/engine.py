@@ -77,8 +77,10 @@ class GameEngine:
         self.rng.shuffle(good)
         self.rng.shuffle(fake)
         r.options[r.teller_id] = [new(o) for o in good[: config.TELLER_OPTIONS]]
-        # Unused good links can serve as fakes too: they are just as believable.
-        pool = fake + good[config.TELLER_OPTIONS :]
+        # The most convincing fakes are dealt first (pop() takes from the end):
+        # unused good links, then fakes by score. Shuffled first, so equal
+        # scores come out in a random order.
+        pool = sorted(fake, key=lambda o: o.score) + good[config.TELLER_OPTIONS :]
         others = r.voters()
         for pid in others:
             r.options[pid] = []

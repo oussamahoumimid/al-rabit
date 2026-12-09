@@ -143,3 +143,15 @@ def test_typing_still_works_and_swap_redeals():
     assert r.words != old_words
     assert {o.text for o in r.options[teller.id]} != old
     assert other.id not in r.submissions
+
+
+def test_most_convincing_fakes_are_dealt_first():
+    engine, room, players = start(3)  # 2 other players x 3 = 6 of the 10 available
+    r = room.round
+    pair = next(p for p in engine.links.pairs if (p.a, p.b) == tuple(r.words))
+    dealt = sorted(o.score for pid in r.voters() for o in r.options[pid])
+    teller_texts = {o.text for o in r.options[r.teller_id]}
+    available = sorted(
+        [o.score for o in pair.fake] + [o.score for o in pair.good if o.text not in teller_texts]
+    )
+    assert dealt == available[-len(dealt):]
