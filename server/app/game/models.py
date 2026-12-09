@@ -1,13 +1,21 @@
-"""Plain data classes describing a room and its players.
+"""Plain data classes describing a room, its players and the current round.
 
-`public()` methods return only what every player is allowed to see.
-Secrets (like the reconnect token) never leave the server through them.
+`view_for(player_id)` builds what ONE player is allowed to see: public info
+plus their own secrets (their link, their vote). Other players' links stay
+hidden until the voting phase, and their authors until the reveal.
 """
 
 from dataclasses import dataclass, field
 import time
 
 from .. import config
+
+# Room phases, in game order.
+LOBBY = "lobby"
+WRITING = "writing"
+VOTING = "voting"
+REVEAL = "reveal"
+FINAL = "final"
 
 
 class GameError(Exception):
@@ -54,14 +62,54 @@ class Settings:
 
 
 @dataclass
+class LinkEntry:
+    id: str  # random id, reveals nothing about the author
+    author_id: str
+    author_name: str  # kept in case the author leaves before the reveal
+    author_color: str
+    text: str
+    is_true: bool
+
+
+@dataclass
+class Round:
+    number: int
+    teller_id: str  # the "Truth Teller" of this round
+    words: tuple[str, str]
+    participants: list[str]  # players taking part (late joiners wait)
+    notice: str | None = None  # e.g. "teller_timeout" when a round was restarted
+    submissions: dict[str, str] = field(default_factory=dict)  # player -> link text
+    links: list[LinkEntry] = field(default_factory=list)  # shuffled, built for voting
+    votes: dict[str, str] = field(default_factory=dict)  # voter -> link id
+    points: dict[str, int] = field(default_factory=dict)  # player -> points this round
+
+    def voters(self) -> list[str]:
+        """Everyone taking part except the Truth Teller votes."""
+        return [pid for pid in self.participants if pid != self.teller_id]
+
+    def link_of(self, player_id: str) -> LinkEntry | None:
+        return next((l for l in self.links if l.author_id == player_id), None)
+
+
+@dataclass
 class Room:
     code: str
     host_id: str = ""
     players: dict[str, Player] = field(default_factory=dict)
     settings: Settings = field(default_factory=Settings)
-    phase: str = "lobby"  # lobby -> playing (rounds arrive in M2)
+    phase: str = LOBBY
     created_at: float = field(default_factory=time.time)
     next_join_order: int = 0
+
+    # --- game progress (reset when a new game starts) ---
+    total_rounds: int = 0
+    round: Round | None = None
+    last_teller_order: int = -1  # join_order of the previous Truth Teller
+    used_words: set[str] = field(default_factory=set)
+    cancelled_in_a_row: int = 0
+    phase_deadline: float | None = None  # time.time() when the timed phase ends
+    phase_seconds: int = 0  # full length of the timed phase
+    phase_token: int = 0  # changes every phase, so stale timers can be ignored
 
     def ordered_players(self) -> list[Player]:
         return sorted(self.players.values(), key=lambda p: p.join_order)
@@ -69,7 +117,57 @@ class Room:
     def connected_count(self) -> int:
         return sum(1 for p in self.players.values() if p.connected)
 
-    def public(self) -> dict:
+    def is_connected(self, player_id: str) -> bool:
+        p = self.players.get(player_id)
+        return bool(p and p.connected)
+
+    # --- views -------------------------------------------------------------
+
+    def _round_view(self, me: str | None) -> dict | None:
+        r = self.round
+        if r is None:
+            return None
+        view = {
+            "number": r.number,
+            "total": self.total_rounds,
+            "tellerId": r.teller_id,
+            "words": list(r.words),
+            "participants": r.participants,
+            "notice": r.notice,
+            "submittedIds": list(r.submissions),
+        }
+        if self.phase == VOTING:
+            view["links"] = [{"id": l.id, "text": l.text} for l in r.links]
+            view["votedIds"] = list(r.votes)
+            view["voterIds"] = r.voters()
+        elif self.phase in (REVEAL, FINAL):
+            view["links"] = [
+                {
+                    "id": l.id,
+                    "text": l.text,
+                    "authorId": l.author_id,
+                    "authorName": l.author_name,
+                    "authorColor": l.author_color,
+                    "isTrue": l.is_true,
+                    "voterIds": [v for v, lid in r.votes.items() if lid == l.id],
+                }
+                for l in r.links
+            ]
+            view["points"] = r.points
+        # The viewer's own secrets.
+        if me:
+            mine = r.link_of(me)
+            view["me"] = {
+                "submission": r.submissions.get(me),
+                "linkId": mine.id if mine else None,
+                "vote": r.votes.get(me),
+            }
+        return view
+
+    def view_for(self, player_id: str | None) -> dict:
+        ends_in = None
+        if self.phase_deadline is not None:
+            ends_in = max(0, int((self.phase_deadline - time.time()) * 1000))
         return {
             "code": self.code,
             "phase": self.phase,
@@ -78,4 +176,9 @@ class Room:
             "players": [p.public() for p in self.ordered_players()],
             "minPlayers": config.MIN_PLAYERS,
             "maxPlayers": config.MAX_PLAYERS,
+            "linkMinLen": config.LINK_MIN_LEN,
+            "linkMaxLen": config.LINK_MAX_LEN,
+            "phaseEndsIn": ends_in,  # milliseconds left in the timed phase
+            "phaseDuration": self.phase_seconds * 1000,
+            "round": self._round_view(player_id),
         }

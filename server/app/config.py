@@ -29,6 +29,13 @@ SPEEDS = {
 }
 DEFAULT_SPEED = "normal"
 
+# --- Links -------------------------------------------------------------------
+LINK_MIN_LEN = 5
+LINK_MAX_LEN = 120
+
+# --- Words -------------------------------------------------------------------
+WORDS_FILE = "data/words/ar.json"  # relative to the repository root
+
 # One distinct color per seat (8 seats max). Bright colors on a dark background.
 PLAYER_COLORS = [
     "#FFD23F",  # lemon

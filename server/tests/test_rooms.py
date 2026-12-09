@@ -99,6 +99,7 @@ def test_start_needs_min_connected_players(manager):
         manager.start_game(room, host)
     p3.connected = True
     manager.start_game(room, host)
-    assert room.phase == "playing"
-    with err("game_in_progress"):
-        manager.join_room(room.code, "متأخر")
+    assert room.phase == "writing"
+    # Late joiners may enter, but only play from the next round.
+    _, late = manager.join_room(room.code, "متأخر")
+    assert late.id not in room.round.participants

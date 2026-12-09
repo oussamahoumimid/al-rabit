@@ -1,12 +1,19 @@
-<!-- Root component: picks the screen from the current game state. -->
+<!-- Root component: picks the screen from the current game phase. -->
 <script>
   import { t, errorText } from "./i18n/ar.js";
   import { game, clearError } from "./lib/game.svelte.js";
+  import Final from "./screens/Final.svelte";
   import Home from "./screens/Home.svelte";
   import Lobby from "./screens/Lobby.svelte";
-  import Playing from "./screens/Playing.svelte";
+  import Reveal from "./screens/Reveal.svelte";
+  import Voting from "./screens/Voting.svelte";
+  import Writing from "./screens/Writing.svelte";
 
   const inRoom = $derived(game.room && game.playerId);
+  const phase = $derived(game.room?.phase);
+  // Changes when a new round starts (or a round restarts with new words),
+  // so each round's screen starts fresh.
+  const roundKey = $derived(game.room?.round ? `${game.room.round.number}-${game.room.round.words.join("|")}` : "");
 </script>
 
 {#if !game.connected}
@@ -19,10 +26,20 @@
 
 {#if !inRoom}
   <Home />
-{:else if game.room.phase === "lobby"}
+{:else if phase === "lobby"}
   <Lobby />
+{:else if phase === "final"}
+  <Final />
 {:else}
-  <Playing />
+  {#key roundKey}
+    {#if phase === "writing"}
+      <Writing />
+    {:else if phase === "voting"}
+      <Voting />
+    {:else if phase === "reveal"}
+      <Reveal />
+    {/if}
+  {/key}
 {/if}
 
 <style>

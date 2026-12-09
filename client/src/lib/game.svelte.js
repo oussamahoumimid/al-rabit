@@ -13,6 +13,8 @@ export const game = $state({
   playerId: null, // my player id
   error: null, // error code to show (translated in the UI)
   busy: false, // a request is in flight
+  deadline: null, // local Date.now() value when the timed phase ends
+  duration: 0, // full length of the timed phase (ms)
 });
 
 const socket = io();
@@ -78,6 +80,8 @@ socket.on("disconnect", () => {
 
 socket.on("room_state", (room) => {
   game.room = room;
+  game.deadline = room.phaseEndsIn == null ? null : Date.now() + room.phaseEndsIn;
+  game.duration = room.phaseDuration || 1;
 });
 
 // --- actions -------------------------------------------------------------------
@@ -104,6 +108,22 @@ export function updateSettings(patch) {
 
 export function startGame() {
   return request("start_game");
+}
+
+export function submitLink(text) {
+  return request("submit_link", { text });
+}
+
+export function castVote(linkId) {
+  return request("cast_vote", { linkId });
+}
+
+export function nextRound() {
+  return request("next_round");
+}
+
+export function playAgain() {
+  return request("play_again");
 }
 
 export function clearError() {

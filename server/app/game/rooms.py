@@ -9,7 +9,9 @@ import secrets
 
 from .. import config
 from ..moderation.normalize import clean_display, normalize_ar
-from .models import GameError, Player, Room
+from .engine import GameEngine
+from .models import LOBBY, GameError, Player, Room
+from .words import WordBank
 
 
 def validate_name(raw: object) -> str:
@@ -25,9 +27,10 @@ def validate_name(raw: object) -> str:
 
 
 class RoomManager:
-    def __init__(self, rng: random.Random | None = None):
+    def __init__(self, rng: random.Random | None = None, words: WordBank | None = None):
         self.rooms: dict[str, Room] = {}
         self._rng = rng or random.SystemRandom()
+        self.engine = GameEngine(words or WordBank.from_file(), rng=self._rng)
 
     # --- helpers ---------------------------------------------------------------
 
@@ -77,9 +80,7 @@ class RoomManager:
     def join_room(self, code: object, raw_name: object) -> tuple[Room, Player]:
         room = self.get(code)
         name = validate_name(raw_name)
-        if room.phase != "lobby":
-            # Late joining between rounds arrives with the round engine (M2).
-            raise GameError("game_in_progress")
+        # Joining mid-game is allowed: the newcomer watches until the next round.
         if len(room.players) >= config.MAX_PLAYERS:
             raise GameError("room_full")
         key = normalize_ar(name)
@@ -105,11 +106,21 @@ class RoomManager:
             ordered = room.ordered_players()
             connected = [p for p in ordered if p.connected]
             room.host_id = (connected or ordered)[0].id
+        self.engine.on_player_removed(room, player_id)
         return room
+
+    def transfer_host_if_offline(self, room: Room) -> None:
+        """Give the crown to a connected player if the host is offline."""
+        host = room.players.get(room.host_id)
+        if host and host.connected:
+            return
+        connected = [p for p in room.ordered_players() if p.connected]
+        if connected:
+            room.host_id = connected[0].id
 
     def update_settings(self, room: Room, player: Player, data: object) -> None:
         self._require_host(room, player)
-        if room.phase != "lobby":
+        if room.phase != LOBBY:
             raise GameError("game_in_progress")
         if not isinstance(data, dict):
             raise GameError("bad_request")
@@ -128,8 +139,8 @@ class RoomManager:
 
     def start_game(self, room: Room, player: Player) -> None:
         self._require_host(room, player)
-        if room.phase != "lobby":
+        if room.phase != LOBBY:
             raise GameError("game_in_progress")
         if room.connected_count() < config.MIN_PLAYERS:
             raise GameError("not_enough_players")
-        room.phase = "playing"
+        self.engine.start_game(room)

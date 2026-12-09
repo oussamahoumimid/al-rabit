@@ -1,0 +1,226 @@
+"""The round engine: the game's state machine.
+
+    lobby -> writing -> voting -> reveal -> writing (next round) ... -> final
+
+Pure logic, no networking: every function changes the Room in place.
+The socket layer calls these, then broadcasts and (re)arms the phase timer
+using `room.phase_deadline`.
+"""
+
+import random
+import secrets
+import time
+
+from .. import config
+from ..moderation.normalize import clean_display, compact
+from .models import FINAL, LOBBY, REVEAL, VOTING, WRITING, GameError, LinkEntry, Player, Room, Round
+from .words import WordBank
+
+
+class GameEngine:
+    def __init__(self, words: WordBank, rng: random.Random | None = None, clock=time.time):
+        self.words = words
+        self.rng = rng or random.SystemRandom()
+        self.clock = clock
+
+    # --- helpers -------------------------------------------------------------
+
+    def _set_phase(self, room: Room, phase: str, seconds: int | None = None) -> None:
+        room.phase = phase
+        room.phase_token += 1
+        room.phase_deadline = self.clock() + seconds if seconds else None
+        room.phase_seconds = seconds or 0
+
+    def _speed(self, room: Room) -> dict:
+        return config.SPEEDS[room.settings.speed]
+
+    def _next_teller(self, room: Room) -> Player | None:
+        """Next connected player after the previous Truth Teller, in join order."""
+        ordered = [p for p in room.ordered_players() if p.connected]
+        if not ordered:
+            return None
+        after = [p for p in ordered if p.join_order > room.last_teller_order]
+        return (after or ordered)[0]
+
+    # --- game lifecycle -------------------------------------------------------
+
+    def start_game(self, room: Room) -> None:
+        for p in room.players.values():
+            p.score = 0
+        connected = room.connected_count()
+        room.total_rounds = connected if room.settings.round_per_player else room.settings.rounds
+        room.round = None
+        room.last_teller_order = -1
+        room.used_words = set()
+        room.cancelled_in_a_row = 0
+        self._start_round(room, number=1)
+
+    def _start_round(self, room: Room, number: int, notice: str | None = None) -> None:
+        teller = self._next_teller(room)
+        if teller is None:  # nobody left online
+            self._finish(room)
+            return
+        room.last_teller_order = teller.join_order
+        words = self.words.pick_pair(room.used_words, self.rng)
+        room.used_words.update(words)
+        participants = [p.id for p in room.ordered_players() if p.connected]
+        room.round = Round(number=number, teller_id=teller.id, words=words, participants=participants, notice=notice)
+        self._set_phase(room, WRITING, self._speed(room)["write"])
+
+    def _finish(self, room: Room) -> None:
+        self._set_phase(room, FINAL)
+
+    def play_again(self, room: Room, player: Player) -> None:
+        """Host only, from the final screen: back to the lobby with fresh scores."""
+        if room.host_id != player.id:
+            raise GameError("not_host")
+        if room.phase != FINAL:
+            raise GameError("bad_request")
+        for p in room.players.values():
+            p.score = 0
+        room.round = None
+        self._set_phase(room, LOBBY)
+
+    # --- writing ---------------------------------------------------------------
+
+    def submit_link(self, room: Room, player: Player, raw_text: object) -> None:
+        r = room.round
+        if room.phase != WRITING or r is None:
+            raise GameError("wrong_phase")
+        if player.id not in r.participants:
+            raise GameError("not_in_round")
+        text = clean_display(raw_text if isinstance(raw_text, str) else "")
+        if len(text) < config.LINK_MIN_LEN:
+            raise GameError("link_too_short")
+        if len(text) > config.LINK_MAX_LEN:
+            raise GameError("link_too_long")
+        key = compact(text)
+        if any(compact(t) == key for pid, t in r.submissions.items() if pid != player.id):
+            raise GameError("link_duplicate")
+        r.submissions[player.id] = text  # resubmitting replaces the previous text
+        self.check_progress(room)
+
+    def _end_writing(self, room: Room) -> None:
+        r = room.round
+        if r.teller_id not in r.submissions:
+            # No true link: replay this round with the next Truth Teller.
+            room.cancelled_in_a_row += 1
+            if room.cancelled_in_a_row > max(len(room.players), 1):
+                self._finish(room)  # everyone is idle: stop instead of looping forever
+                return
+            self._start_round(room, number=r.number, notice="teller_timeout")
+            return
+        room.cancelled_in_a_row = 0
+        links = []
+        for pid, text in r.submissions.items():
+            p = room.players.get(pid)
+            links.append(
+                LinkEntry(
+                    id=secrets.token_hex(4),
+                    author_id=pid,
+                    author_name=p.name if p else "؟",
+                    author_color=p.color if p else "#999999",
+                    text=text,
+                    is_true=pid == r.teller_id,
+                )
+            )
+        self.rng.shuffle(links)
+        r.links = links
+        if len(links) < 2:
+            # Nobody wrote a fake link: nothing to vote on, go straight to the reveal.
+            self._reveal(room)
+        else:
+            self._set_phase(room, VOTING, self._speed(room)["vote"])
+            self.check_progress(room)
+
+    # --- voting ------------------------------------------------------------------
+
+    def cast_vote(self, room: Room, player: Player, link_id: object) -> None:
+        r = room.round
+        if room.phase != VOTING or r is None:
+            raise GameError("wrong_phase")
+        if player.id not in r.voters():
+            raise GameError("cannot_vote")
+        if player.id in r.votes:
+            raise GameError("already_voted")
+        link = next((l for l in r.links if l.id == link_id), None)
+        if link is None:
+            raise GameError("bad_request")
+        if link.author_id == player.id:
+            raise GameError("own_link")
+        r.votes[player.id] = link.id
+        self.check_progress(room)
+
+    # --- reveal & scoring ----------------------------------------------------------
+
+    def _reveal(self, room: Room) -> None:
+        r = room.round
+        points: dict[str, int] = {pid: 0 for pid in r.participants}
+        by_id = {l.id: l for l in r.links}
+        correct = 0
+        for voter, link_id in r.votes.items():
+            link = by_id[link_id]
+            if link.is_true:
+                points[voter] = points.get(voter, 0) + 1  # found the truth
+                correct += 1
+            else:
+                points[link.author_id] = points.get(link.author_id, 0) + 1  # fooled someone
+        # Truth Teller: +2 if at least one, but not every, voter found the true link.
+        if 0 < correct < len(r.votes):
+            points[r.teller_id] = points.get(r.teller_id, 0) + 2
+        r.points = points
+        for pid, pts in points.items():
+            if pid in room.players:
+                room.players[pid].score += pts
+        self._set_phase(room, REVEAL)
+
+    def next_round(self, room: Room, player: Player) -> None:
+        """Host only, from the reveal screen."""
+        if room.host_id != player.id:
+            raise GameError("not_host")
+        if room.phase != REVEAL:
+            raise GameError("wrong_phase")
+        if room.round.number >= room.total_rounds:
+            self._finish(room)
+        else:
+            self._start_round(room, number=room.round.number + 1)
+
+    # --- timers & progress -----------------------------------------------------------
+
+    def check_progress(self, room: Room) -> None:
+        """Move on early when every connected player has done their part."""
+        r = room.round
+        if r is None:
+            return
+        if room.phase == WRITING:
+            # Always wait for the Truth Teller (a quick page refresh must not
+            # cancel the round); for the others, only wait for connected players.
+            waiting = [
+                pid
+                for pid in r.participants
+                if pid not in r.submissions and (room.is_connected(pid) or pid == r.teller_id)
+            ]
+            if not waiting:
+                self._end_writing(room)
+        elif room.phase == VOTING:
+            waiting = [pid for pid in r.voters() if room.is_connected(pid) and pid not in r.votes]
+            if not waiting:
+                self._reveal(room)
+
+    def phase_timeout(self, room: Room) -> None:
+        """Called by the timer when the phase deadline passes."""
+        if room.phase == WRITING:
+            self._end_writing(room)
+        elif room.phase == VOTING:
+            self._reveal(room)
+
+    def on_player_removed(self, room: Room, player_id: str) -> None:
+        """A player left for good during a game."""
+        r = room.round
+        if r is None or room.phase not in (WRITING, VOTING):
+            return
+        if room.phase == WRITING and player_id == r.teller_id:
+            r.submissions.pop(player_id, None)
+            self._end_writing(room)  # no true link -> the round restarts
+            return
+        self.check_progress(room)

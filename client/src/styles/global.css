@@ -23,6 +23,7 @@
 
 html {
   background: var(--bg-deep);
+  overflow-x: hidden; /* card animations must never make the page scroll sideways */
 }
 
 body {
@@ -37,6 +38,7 @@ body {
 }
 
 #app {
+  overflow-x: clip; /* safety net: nothing may widen the page on phones */
   max-width: 480px;
   margin: 0 auto;
   padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));

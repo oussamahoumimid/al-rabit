@@ -45,3 +45,11 @@ def normalize_ar(text: str) -> str:
     text = _DIACRITICS.sub("", text).replace(_TATWEEL, "")
     text = text.translate(_LETTER_MAP).lower()
     return _SPACES.sub(" ", text).strip()
+
+
+_NON_WORD = re.compile(r"[^\w]|_", re.UNICODE)
+
+
+def compact(text: str) -> str:
+    """Normalize and drop spaces/punctuation: used to spot near-duplicate links."""
+    return _NON_WORD.sub("", normalize_ar(text))
