@@ -103,3 +103,12 @@ def test_start_needs_min_connected_players(manager):
     # Late joiners may enter, but only play from the next round.
     _, late = manager.join_room(room.code, "متأخر")
     assert late.id not in room.round.participants
+
+
+def test_rounds_delta_applies_each_tap(manager):
+    room, host = manager.create_room("أسامة")
+    manager.update_settings(room, host, {"roundsDelta": -1})
+    manager.update_settings(room, host, {"roundsDelta": -1})
+    assert room.settings.rounds == config.ROUNDS_DEFAULT - 2
+    with pytest.raises(GameError):
+        manager.update_settings(room, host, {"roundsDelta": 5})

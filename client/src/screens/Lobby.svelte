@@ -29,7 +29,7 @@
     setTimeout(() => (copied = false), 2000);
   }
 
-  const changeRounds = (delta) => updateSettings({ rounds: s.rounds + delta });
+  const changeRounds = (delta) => updateSettings({ roundsDelta: delta });
 </script>
 
 <section class="code-box card">

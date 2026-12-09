@@ -125,6 +125,12 @@ class RoomManager:
         if not isinstance(data, dict):
             raise GameError("bad_request")
         s = room.settings
+        if "roundsDelta" in data:
+            # Relative change (+1 / -1): safe even when taps arrive faster than updates.
+            delta = data["roundsDelta"]
+            if delta not in (-1, 1) or isinstance(delta, bool):
+                raise GameError("bad_request")
+            data = {**data, "rounds": s.rounds + delta}
         if "rounds" in data:
             rounds = data["rounds"]
             if not isinstance(rounds, int) or isinstance(rounds, bool):
