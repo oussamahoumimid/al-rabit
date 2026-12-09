@@ -1,6 +1,7 @@
 <!-- Countdown bar for the current phase. Turns red in the last 10 seconds. -->
 <script>
   import { game } from "../lib/game.svelte.js";
+  import { play } from "../lib/sounds.svelte.js";
 
   let now = $state(Date.now());
 
@@ -12,6 +13,13 @@
   const left = $derived(game.deadline ? Math.max(0, game.deadline - now) : 0);
   const seconds = $derived(Math.ceil(left / 1000));
   const urgent = $derived(seconds <= 10);
+
+  // Tick once per second during the last 10 seconds (not while paused).
+  let lastTick = 0;
+  $effect(() => {
+    if (game.deadline && !game.room?.paused && seconds > 0 && seconds <= 10 && seconds !== lastTick) play("tick");
+    lastTick = seconds;
+  });
 </script>
 
 {#if game.deadline}

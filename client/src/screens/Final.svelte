@@ -1,6 +1,8 @@
 <!-- Final leaderboard with shared ranks for ties and a "share result" button. -->
 <script>
   import BigButton from "../components/BigButton.svelte";
+  import Confetti from "../components/Confetti.svelte";
+  import { resultImage } from "../lib/shareImage.js";
   import { t } from "../i18n/ar.js";
   import { game, leaveRoom, playAgain } from "../lib/game.svelte.js";
 
@@ -21,6 +23,22 @@
     const lines = ranked.map((p) => `${medals[p.rank - 1] ?? `${p.rank}.`} ${p.name}: ${p.score}`).join("\n");
     const text = t.final.shareText(lines);
     const url = location.origin;
+    // Best: share a picture of the leaderboard (works on most phones).
+    const file = await resultImage({
+      title: t.appName,
+      winnerLine: t.final.winner(winners),
+      ranked,
+      footer: t.final.imageFooter,
+      url,
+    });
+    if (file && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], text: `${text} ${url}` });
+        return;
+      } catch (e) {
+        if (e?.name === "AbortError") return;
+      }
+    }
     if (navigator.share) {
       try {
         await navigator.share({ title: t.appName, text, url });
@@ -34,6 +52,8 @@
     setTimeout(() => (copied = false), 2000);
   }
 </script>
+
+<Confetti />
 
 <main class="stack">
   <h1>{t.final.title}</h1>

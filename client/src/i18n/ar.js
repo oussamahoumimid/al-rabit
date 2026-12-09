@@ -89,8 +89,14 @@ export const t = {
     share: "📤 شارك النتيجة",
     shareText: (lines) => `🏆 نتائج «الرابط العجيب»\n${lines}\n\nالعب معنا:`,
     copied: "تم نسخ النتيجة ✓",
+    imageFooter: "العب معنا:",
     playAgain: "العب مرة أخرى 🔁",
     waitingHost: "المضيف يستطيع بدء لعبة جديدة",
+  },
+
+  sound: {
+    on: "تشغيل الصوت",
+    off: "كتم الصوت",
   },
 
   paused: {

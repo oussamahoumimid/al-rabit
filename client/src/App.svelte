@@ -5,6 +5,8 @@
   import Final from "./screens/Final.svelte";
   import Home from "./screens/Home.svelte";
   import PausedBanner from "./components/PausedBanner.svelte";
+  import SoundToggle from "./components/SoundToggle.svelte";
+  import { play, vibrate } from "./lib/sounds.svelte.js";
   import Lobby from "./screens/Lobby.svelte";
   import Reveal from "./screens/Reveal.svelte";
   import Voting from "./screens/Voting.svelte";
@@ -15,7 +17,32 @@
   // Changes when a new round starts (or a round restarts with new words),
   // so each round's screen starts fresh.
   const roundKey = $derived(game.room?.round ? `${game.room.round.number}-${game.room.round.words.join("|")}` : "");
+
+  // Sound + vibration cues when the phase changes or someone joins the lobby.
+  let lastPhase = null;
+  let lastCount = 0;
+  $effect(() => {
+    const p = inRoom ? phase : null;
+    if (p !== lastPhase && lastPhase !== null) {
+      if (p === "writing" || p === "voting") {
+        play("phase");
+        vibrate(80);
+      } else if (p === "reveal") play("drumroll");
+      else if (p === "final") {
+        play("win");
+        vibrate([100, 60, 100, 60, 200]);
+      }
+    }
+    lastPhase = p;
+  });
+  $effect(() => {
+    const n = inRoom && phase === "lobby" ? game.room.players.length : 0;
+    if (n > lastCount && lastCount > 0) play("join");
+    lastCount = n;
+  });
 </script>
+
+<SoundToggle />
 
 {#if !game.connected}
   <div class="offline-banner">{t.connection.offline}</div>

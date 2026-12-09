@@ -2,6 +2,7 @@
 // Components read `game.*` and call the exported functions.
 
 import { io } from "socket.io-client";
+import { play, vibrate } from "./sounds.svelte.js";
 
 const SESSION_KEY = "al-rabit-session";
 const NAME_KEY = "al-rabit-name";
@@ -121,12 +122,21 @@ export function swapWords() {
   return request("swap_words");
 }
 
-export function submitLink(text) {
-  return request("submit_link", { text });
+export async function submitLink(text) {
+  const res = await request("submit_link", { text });
+  if (res.ok) feedback();
+  return res;
 }
 
-export function castVote(linkId) {
-  return request("cast_vote", { linkId });
+export async function castVote(linkId) {
+  const res = await request("cast_vote", { linkId });
+  if (res.ok) feedback();
+  return res;
+}
+
+function feedback() {
+  play("send");
+  vibrate(30);
 }
 
 export function nextRound() {

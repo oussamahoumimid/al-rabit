@@ -1,6 +1,8 @@
 <!-- Reveal: the true link, who wrote each link, who voted for what, points. -->
 <script>
   import BigButton from "../components/BigButton.svelte";
+  import CountUp from "../components/CountUp.svelte";
+  import { play, vibrate } from "../lib/sounds.svelte.js";
   import RoundHeader from "../components/RoundHeader.svelte";
   import { t } from "../i18n/ar.js";
   import { game, nextRound } from "../lib/game.svelte.js";
@@ -11,10 +13,26 @@
   const isLast = $derived(r.number >= r.total);
   const byId = $derived(Object.fromEntries(room.players.map((p) => [p.id, p])));
 
-  // True link first, then the fakes that fooled the most players.
+  // Staged reveal: fakes first (least votes first), the true link last.
   const links = $derived(
-    [...r.links].sort((a, b) => b.isTrue - a.isTrue || b.voterIds.length - a.voterIds.length),
+    [...r.links].sort((a, b) => a.isTrue - b.isTrue || a.voterIds.length - b.voterIds.length),
   );
+  // Timeline (seconds). Starts after the drum roll.
+  const START = 1.2;
+  const STEP = 0.9;
+  const delayOf = (i) => START + i * STEP;
+  const truthAt = $derived(delayOf(links.length - 1));
+  const pointsAt = $derived(truthAt + 1.2);
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  $effect(() => {
+    if (reduced) return;
+    const id = setTimeout(() => {
+      play("truth");
+      vibrate(60);
+    }, truthAt * 1000);
+    return () => clearTimeout(id);
+  });
   const gains = $derived(
     Object.entries(r.points)
       .filter(([id]) => byId[id])
@@ -31,7 +49,7 @@
 
   <ul class="links">
     {#each links as link, i (link.id)}
-      <li class="card link" class:truth={link.isTrue} style="--c: {link.authorColor}; animation-delay: {i * 0.6}s">
+      <li class="card link" class:truth={link.isTrue} style="--c: {link.authorColor}; --d: {reduced ? 0 : delayOf(i)}s">
         {#if link.isTrue}<div class="badge">{t.reveal.trueLink}</div>{/if}
         <p class="text">«{link.text}»</p>
         <div class="meta">
@@ -42,8 +60,8 @@
         </div>
         {#if link.voterIds.length}
           <div class="voters">
-            {#each link.voterIds as vid (vid)}
-              <span class="voter" style="--v: {byId[vid]?.color ?? '#999'}">{byId[vid]?.name ?? "؟"}</span>
+            {#each link.voterIds as vid, j (vid)}
+              <span class="voter" style="--v: {byId[vid]?.color ?? '#999'}; --vd: {reduced ? 0 : delayOf(i) + 0.4 + j * 0.12}s">{byId[vid]?.name ?? "؟"}</span>
             {/each}
           </div>
         {/if}
@@ -51,20 +69,20 @@
     {/each}
   </ul>
 
-  <section class="card stack">
+  <section class="card stack later" style="--d: {reduced ? 0 : pointsAt}s">
     <h3>{t.reveal.roundPoints}</h3>
     <ul class="scores">
       {#each gains as g (g.player.id)}
         <li style="--c: {g.player.color}">
           <span class="dot"></span>
           <span class="name">{g.player.name}</span>
-          <b class:zero={g.pts === 0}>+{g.pts}</b>
+          <b dir="ltr" class:zero={g.pts === 0}>+{g.pts}</b>
         </li>
       {/each}
     </ul>
   </section>
 
-  <section class="card stack">
+  <section class="card stack later" style="--d: {reduced ? 0 : pointsAt + 0.3}s">
     <h3>{t.reveal.scoreboard}</h3>
     <ul class="scores">
       {#each ranking as p, i (p.id)}
@@ -72,7 +90,7 @@
           <span class="rank">{i + 1}</span>
           <span class="dot"></span>
           <span class="name">{p.name}</span>
-          <b>{p.score}</b>
+          <b><CountUp from={p.score - (r.points[p.id] ?? 0)} to={p.score} delay={reduced ? 0 : (pointsAt + 0.6) * 1000} /></b>
         </li>
       {/each}
     </ul>
@@ -111,12 +129,21 @@
   }
   .link {
     border-inline-start: 8px solid var(--c);
-    animation: flip-in 0.6s ease-out both;
+    animation: flip-in 0.6s ease-out var(--d) both;
+  }
+  .later {
+    animation: pop-in 0.5s ease-out var(--d) both;
   }
   .truth {
     background: linear-gradient(135deg, #5a4210, #3a2763 70%);
     border: 3px solid var(--yellow);
-    box-shadow: 0 0 24px rgba(255, 210, 63, 0.45);
+    animation:
+      flip-in 0.6s ease-out var(--d) both,
+      glow 1.6s ease-in-out calc(var(--d) + 0.6s) infinite alternate;
+  }
+  @keyframes glow {
+    from { box-shadow: 0 0 12px rgba(255, 210, 63, 0.3); }
+    to { box-shadow: 0 0 32px rgba(255, 210, 63, 0.7); }
   }
   .badge {
     display: inline-block;
@@ -159,6 +186,7 @@
     padding: 0 10px;
     font-size: 0.85rem;
     font-weight: 800;
+    animation: pop-in 0.35s ease-out var(--vd) both;
   }
   .scores {
     list-style: none;
