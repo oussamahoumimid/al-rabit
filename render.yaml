@@ -1,0 +1,8 @@
+# Render "Blueprint": creates the web service automatically from this file.
+services:
+  - type: web
+    name: al-rabit
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true

@@ -1,0 +1,135 @@
+"""Room management: create, join, resume, leave, settings.
+
+This module is pure game logic with no networking, so it is easy to test.
+`sockets.py` calls it and broadcasts the results.
+"""
+
+import random
+import secrets
+
+from .. import config
+from ..moderation.normalize import clean_display, normalize_ar
+from .models import GameError, Player, Room
+
+
+def validate_name(raw: object) -> str:
+    """Return a cleaned nickname or raise GameError."""
+    name = clean_display(raw if isinstance(raw, str) else "")
+    if len(name) < config.NAME_MIN_LEN:
+        raise GameError("name_too_short")
+    if len(name) > config.NAME_MAX_LEN:
+        raise GameError("name_too_long")
+    if not any(ch.isalpha() for ch in name):
+        raise GameError("name_invalid")
+    return name
+
+
+class RoomManager:
+    def __init__(self, rng: random.Random | None = None):
+        self.rooms: dict[str, Room] = {}
+        self._rng = rng or random.SystemRandom()
+
+    # --- helpers ---------------------------------------------------------------
+
+    def _new_code(self) -> str:
+        digits = config.ROOM_CODE_DIGITS
+        for _ in range(1000):
+            code = str(self._rng.randrange(10**digits)).zfill(digits)
+            if code not in self.rooms:
+                return code
+        raise GameError("server_busy")
+
+    def _add_player(self, room: Room, name: str) -> Player:
+        used_colors = {p.color for p in room.players.values()}
+        color = next(c for c in config.PLAYER_COLORS if c not in used_colors)
+        player = Player(
+            id=secrets.token_hex(6),
+            token=secrets.token_urlsafe(24),
+            name=name,
+            color=color,
+            join_order=room.next_join_order,
+        )
+        room.next_join_order += 1
+        room.players[player.id] = player
+        if not room.host_id:
+            room.host_id = player.id
+        return player
+
+    def get(self, code: object) -> Room:
+        room = self.rooms.get(str(code or "").strip())
+        if room is None:
+            raise GameError("room_not_found")
+        return room
+
+    def _require_host(self, room: Room, player: Player) -> None:
+        if room.host_id != player.id:
+            raise GameError("not_host")
+
+    # --- actions ---------------------------------------------------------------
+
+    def create_room(self, raw_name: object) -> tuple[Room, Player]:
+        name = validate_name(raw_name)
+        room = Room(code=self._new_code())
+        self.rooms[room.code] = room
+        player = self._add_player(room, name)
+        return room, player
+
+    def join_room(self, code: object, raw_name: object) -> tuple[Room, Player]:
+        room = self.get(code)
+        name = validate_name(raw_name)
+        if room.phase != "lobby":
+            # Late joining between rounds arrives with the round engine (M2).
+            raise GameError("game_in_progress")
+        if len(room.players) >= config.MAX_PLAYERS:
+            raise GameError("room_full")
+        key = normalize_ar(name)
+        if any(normalize_ar(p.name) == key for p in room.players.values()):
+            raise GameError("name_taken")
+        return room, self._add_player(room, name)
+
+    def resume(self, code: object, player_id: object, token: object) -> tuple[Room, Player]:
+        room = self.get(code)
+        player = room.players.get(str(player_id or ""))
+        if player is None or not secrets.compare_digest(player.token, str(token or "")):
+            raise GameError("session_expired")
+        return room, player
+
+    def remove_player(self, room: Room, player_id: str) -> Room | None:
+        """Remove a player. Returns the room, or None if it was deleted."""
+        room.players.pop(player_id, None)
+        if not room.players:
+            self.rooms.pop(room.code, None)
+            return None
+        if room.host_id == player_id:
+            # Prefer the earliest-joined player who is still connected.
+            ordered = room.ordered_players()
+            connected = [p for p in ordered if p.connected]
+            room.host_id = (connected or ordered)[0].id
+        return room
+
+    def update_settings(self, room: Room, player: Player, data: object) -> None:
+        self._require_host(room, player)
+        if room.phase != "lobby":
+            raise GameError("game_in_progress")
+        if not isinstance(data, dict):
+            raise GameError("bad_request")
+        s = room.settings
+        if "rounds" in data:
+            rounds = data["rounds"]
+            if not isinstance(rounds, int) or isinstance(rounds, bool):
+                raise GameError("bad_request")
+            s.rounds = max(config.ROUNDS_MIN, min(config.ROUNDS_MAX, rounds))
+        if "roundPerPlayer" in data:
+            s.round_per_player = bool(data["roundPerPlayer"])
+        if "speed" in data:
+            if data["speed"] not in config.SPEEDS:
+                raise GameError("bad_request")
+            s.speed = data["speed"]
+
+    def start_game(self, room: Room, player: Player) -> None:
+        self._require_host(room, player)
+        if room.phase != "lobby":
+            raise GameError("game_in_progress")
+        if room.connected_count() < config.MIN_PLAYERS:
+            raise GameError("not_enough_players")
+        room.phase = "playing"
