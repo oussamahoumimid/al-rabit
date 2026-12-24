@@ -1,0 +1,4 @@
+out/
+events.json
+# 56 MB master: rebuild with build.sh; the share copy is committed
+still-searching.mp4
